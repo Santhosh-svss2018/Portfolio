@@ -9,8 +9,8 @@ const PORTFOLIO_VOICE_DATA = {
   welcome: {
     id: 'welcome',
     title: 'Welcome Introduction',
-    subtitle: 'Santhosh Sekar • Full Stack Web Developer',
-    text: "Hello, and welcome to my portfolio! I'm a Computer Science and Engineering student with a passion for web development and artificial intelligence. Feel free to explore my projects and discover what I've been building. Let's get started!"
+    subtitle: 'Santhosh Sekar • Member of Technical Team @ JM Creations',
+    text: "Hello, and welcome to my portfolio! I'm a Computer Science and Engineering student and a Member of the Technical Team at JM Creations, with a passion for web development and artificial intelligence. Feel free to explore my projects and discover what I've been building. Let's get started!"
   },
   'foreign-rental': {
     id: 'foreign-rental',

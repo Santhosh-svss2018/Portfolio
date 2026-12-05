@@ -50,6 +50,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (typingElement) {
     const roles = [
       'Full Stack Web Developer',
+      'Tech Team @ JM Creations',
       'Frontend Engineer',
       'CSE Undergrad @ Jeppiaar',
       'Python & GenAI Builder',
