@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import {
   ASSEMBLY_STEPS,
+  CPU_FAN_MOUNT,
+  CPU_FAN_TIMING,
   PHASE_LABELS,
   TIMELINE_MARKERS,
 } from './AssemblyConfig.js';
@@ -16,6 +18,7 @@ export default function AssemblyTimeline({
   registryRef,
   cameraStateRef,
   powerRef,
+  cpuFanStateRef,
   portalFadeRef,
   reducedMotion = false,
   autoEnterPortfolio = false,
@@ -103,6 +106,19 @@ export default function AssemblyTimeline({
 
       if (portalFadeRef?.current) {
         portalFadeRef.current.style.opacity = '0';
+      }
+
+      if (cpuFanStateRef?.current) {
+        cpuFanStateRef.current.angle = assembled ? 40 : 0;
+        cpuFanStateRef.current.spinSpeed = assembled ? 1 : 0;
+        cpuFanStateRef.current.glow = assembled ? 1 : 0;
+        cpuFanStateRef.current.continueSpin = false;
+      }
+      reg.resetCpuFanExtraSpin?.();
+      if (reg.cpuFanGroup) {
+        reg.cpuFanGroup.visible = true;
+        reg.cpuFanGroup.position.set(...(assembled ? CPU_FAN_MOUNT.targetPos : CPU_FAN_MOUNT.entryPos));
+        reg.cpuFanGroup.rotation.set(...(assembled ? CPU_FAN_MOUNT.targetRot : CPU_FAN_MOUNT.entryRot));
       }
 
       for (const step of ASSEMBLY_STEPS) {
@@ -291,6 +307,180 @@ export default function AssemblyTimeline({
       }
     }
 
+    // 2b. Dedicated Cinematic CPU Fan Installation (after CPU seats at 3.20s, before Glass at 6.05s)
+    //     Reused circular blade mesh spins independently around local Y while housing stays fixed after lock.
+    if (reg.cpuFanGroup) {
+      const cf = CPU_FAN_MOUNT;
+      const t = CPU_FAN_TIMING;
+      const fPos = reg.cpuFanGroup.position;
+      const fRot = reg.cpuFanGroup.rotation;
+
+      // Phase 1: Enter smoothly from off-screen RIGHT to detached hover staging spot
+      tl.fromTo(
+        fPos,
+        { x: cf.entryPos[0], y: cf.entryPos[1], z: cf.entryPos[2] },
+        {
+          x: cf.stagePos[0],
+          y: cf.stagePos[1],
+          z: cf.stagePos[2],
+          duration: t.enterEnd - t.enterStart,
+          ease: 'power2.out',
+          immediateRender: false,
+        },
+        t.enterStart
+      );
+      tl.fromTo(
+        fRot,
+        { x: cf.entryRot[0], y: cf.entryRot[1], z: cf.entryRot[2] },
+        {
+          x: cf.stageRot[0],
+          y: cf.stageRot[1],
+          z: cf.stageRot[2],
+          duration: t.travelStart - t.enterStart,
+          ease: 'power2.out',
+          immediateRender: false,
+        },
+        t.enterStart
+      );
+
+      // Phase 2: Right-to-left cinematic sweep with subtle camera-facing arc toward CPU bay
+      const travelDur = t.travelEnd - t.travelStart;
+      const halfA = travelDur * 0.46;
+      const halfB = travelDur * 0.54;
+      tl.fromTo(
+        fPos,
+        { x: cf.stagePos[0], y: cf.stagePos[1], z: cf.stagePos[2] },
+        {
+          x: cf.arcPos[0],
+          y: cf.arcPos[1],
+          z: cf.arcPos[2],
+          duration: halfA,
+          ease: 'sine.inOut',
+          immediateRender: false,
+        },
+        t.travelStart
+      );
+      tl.fromTo(
+        fPos,
+        { x: cf.arcPos[0], y: cf.arcPos[1], z: cf.arcPos[2] },
+        {
+          x: cf.preInsertPos[0],
+          y: cf.preInsertPos[1],
+          z: cf.preInsertPos[2],
+          duration: halfB,
+          ease: 'power2.out',
+          immediateRender: false,
+        },
+        t.travelStart + halfA
+      );
+      tl.fromTo(
+        fRot,
+        { x: cf.stageRot[0], y: cf.stageRot[1], z: cf.stageRot[2] },
+        {
+          x: cf.arcRot[0],
+          y: cf.arcRot[1],
+          z: cf.arcRot[2],
+          duration: halfA,
+          ease: 'sine.inOut',
+          immediateRender: false,
+        },
+        t.travelStart
+      );
+
+      // Phase 3: Align squarely onto CPU bracket & slide straight inward along -Z
+      tl.fromTo(
+        fRot,
+        { x: cf.arcRot[0], y: cf.arcRot[1], z: cf.arcRot[2] },
+        {
+          x: cf.targetRot[0],
+          y: cf.targetRot[1],
+          z: cf.targetRot[2],
+          duration: 0.42,
+          ease: 'power2.inOut',
+          immediateRender: false,
+        },
+        t.alignStart
+      );
+      tl.fromTo(
+        fPos,
+        { x: cf.preInsertPos[0], y: cf.preInsertPos[1], z: cf.preInsertPos[2] },
+        {
+          x: cf.preLockPos[0],
+          y: cf.preLockPos[1],
+          z: cf.preLockPos[2],
+          duration: t.insertEnd - t.alignStart,
+          ease: 'power2.inOut',
+          immediateRender: false,
+        },
+        t.alignStart
+      );
+
+      // Phase 4: Crisp mechanical lock-in click (decisive push-in + subtle recoil settle)
+      tl.fromTo(
+        fPos,
+        { x: cf.preLockPos[0], y: cf.preLockPos[1], z: cf.preLockPos[2] },
+        {
+          x: cf.lockOverPos[0],
+          y: cf.lockOverPos[1],
+          z: cf.lockOverPos[2],
+          duration: t.lockPeak - t.lockStart,
+          ease: 'power3.in',
+          immediateRender: false,
+        },
+        t.lockStart
+      );
+      tl.fromTo(
+        fPos,
+        { x: cf.lockOverPos[0], y: cf.lockOverPos[1], z: cf.lockOverPos[2] },
+        {
+          x: cf.targetPos[0],
+          y: cf.targetPos[1],
+          z: cf.targetPos[2],
+          duration: t.lockEnd - t.lockPeak,
+          ease: 'power2.out',
+          immediateRender: false,
+        },
+        t.lockPeak
+      );
+    }
+
+    // Independent CPU fan blade spin acceleration & continuous rotation (deterministic angle!)
+    if (cpuFanStateRef?.current) {
+      const st = cpuFanStateRef.current;
+      const t = CPU_FAN_TIMING;
+      const rate = CPU_FAN_MOUNT.spinRateRadPerSec;
+      const rampDur = 0.88;
+      const rampEnd = t.startupStart + rampDur;
+      // Exact integral of smooth acceleration (power2.in ~ 1/3 avg) + steady spin afterward
+      const rampAngle = rate * rampDur * 0.48;
+      const cruiseAngle = rampAngle + rate * (TIMELINE_MARKERS.totalDuration - rampEnd);
+
+      tl.fromTo(
+        st,
+        { spinSpeed: 0, glow: 0 },
+        { spinSpeed: 1, glow: 0.36, duration: rampDur, ease: 'power2.in', immediateRender: false },
+        t.startupStart
+      );
+      tl.fromTo(
+        st,
+        { angle: 0 },
+        { angle: rampAngle, duration: rampDur, ease: 'power2.in', immediateRender: false },
+        t.startupStart
+      );
+      tl.fromTo(
+        st,
+        { angle: rampAngle },
+        { angle: cruiseAngle, duration: TIMELINE_MARKERS.totalDuration - rampEnd, ease: 'none', immediateRender: false },
+        rampEnd
+      );
+      tl.fromTo(
+        st,
+        { glow: 0.36 },
+        { glow: 1, duration: 0.55, ease: 'power2.out', immediateRender: false },
+        TIMELINE_MARKERS.powerOnStart
+      );
+    }
+
     // 3. Progressive power-on sequence (all strictly 0 before powerOnStart!)
     tl.fromTo(
       powerRef.current,
@@ -362,6 +552,7 @@ export default function AssemblyTimeline({
 
     const playRange = (fromTime, toTime, onDone) => {
       killActive();
+      if (cpuFanStateRef?.current) cpuFanStateRef.current.continueSpin = false;
       tl.pause(fromTime, false);
       updateHud(fromTime, true);
       onPauseRef.current?.(false);
@@ -375,6 +566,9 @@ export default function AssemblyTimeline({
         onComplete: () => {
           activeTween = null;
           const endT = tl.time();
+          if (!reducedMotion && cpuFanStateRef?.current && endT >= CPU_FAN_TIMING.startupStart && !autoEnterPortfolio) {
+            cpuFanStateRef.current.continueSpin = true;
+          }
           updateHud(endT, true);
           onTimeRef.current?.(endT);
           onPauseRef.current?.(true);
@@ -389,12 +583,14 @@ export default function AssemblyTimeline({
           if (activeTween) {
             const nextPaused = !activeTween.paused();
             activeTween.paused(nextPaused);
+            if (cpuFanStateRef?.current) cpuFanStateRef.current.continueSpin = false;
             if (nextPaused) onSoundPauseRef.current?.();
             onPauseRef.current?.(nextPaused);
           } else {
             const cur = tl.time();
             if (cur >= masterEnd - 0.05) {
               lastPhase = '';
+              reg.resetCpuFanExtraSpin?.();
               onSoundResetRef.current?.();
               playRange(0, masterEnd, () => {
                 if (autoEnterPortfolio) onCompleteRef.current?.();
@@ -410,6 +606,7 @@ export default function AssemblyTimeline({
         replay: () => {
           killActive();
           lastPhase = '';
+          reg.resetCpuFanExtraSpin?.();
           onSoundResetRef.current?.();
           playRange(0, masterEnd, () => {
             if (autoEnterPortfolio) onCompleteRef.current?.();
@@ -419,6 +616,8 @@ export default function AssemblyTimeline({
           killActive();
           const t = Math.max(0, Math.min(1, ratio)) * TIMELINE_MARKERS.totalDuration;
           // Let GSAP evaluate every tween deterministically (no manual wipe before jump!)
+          reg.resetCpuFanExtraSpin?.();
+          if (cpuFanStateRef?.current) cpuFanStateRef.current.continueSpin = false;
           onSoundSeekRef.current?.(t);
           tl.pause(t, false);
           updateHud(t, true);
@@ -456,7 +655,7 @@ export default function AssemblyTimeline({
       killActive();
       tl.kill();
     };
-  }, [ready, registryRef, cameraStateRef, powerRef, portalFadeRef, reducedMotion, autoEnterPortfolio, controllerRef]);
+  }, [ready, registryRef, cameraStateRef, powerRef, cpuFanStateRef, portalFadeRef, reducedMotion, autoEnterPortfolio, controllerRef]);
 
   return null;
 }

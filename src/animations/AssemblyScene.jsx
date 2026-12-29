@@ -70,6 +70,13 @@ export default function AssemblyScene({ onComplete, autoEnterPortfolio = true })
     monitorGlow: 0,
   });
 
+  const cpuFanStateRef = useRef({
+    angle: 0,
+    spinSpeed: 0,
+    glow: 0,
+    continueSpin: false,
+  });
+
   useEffect(() => {
     setWebglAvailable(checkWebGLSupport());
     const engine = createAssemblySoundEngine({
@@ -291,6 +298,7 @@ export default function AssemblyScene({ onComplete, autoEnterPortfolio = true })
               <ComponentAssembly
                 registryRef={registryRef}
                 powerRef={powerRef}
+                cpuFanStateRef={cpuFanStateRef}
                 rgbEnabled={rgbEnabled}
                 reducedMotion={reducedMotion}
                 profile={profile}
@@ -306,6 +314,7 @@ export default function AssemblyScene({ onComplete, autoEnterPortfolio = true })
                 registryRef={registryRef}
                 cameraStateRef={cameraStateRef}
                 powerRef={powerRef}
+                cpuFanStateRef={cpuFanStateRef}
                 portalFadeRef={portalFadeRef}
                 reducedMotion={reducedMotion}
                 autoEnterPortfolio={autoEnterPortfolio}

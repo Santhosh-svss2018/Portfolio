@@ -3,7 +3,7 @@
  * Zero external audio assets, zero third-party dependencies, subtle & cinematic mixing.
  */
 
-import { TIMELINE_MARKERS } from './AssemblyConfig.js';
+import { CPU_FAN_TIMING, TIMELINE_MARKERS } from './AssemblyConfig.js';
 
 // Exact event timestamps aligned to AssemblyConfig.js (do not alter visual timeline for audio)
 export const SOUND_EVENTS = [
@@ -12,12 +12,17 @@ export const SOUND_EVENTS = [
   { id: 'moboInstall', time: 2.15, play: (e) => e.playMechClick(440, 190, 0.13, 0.28) },
   { id: 'cpuInstall', time: 2.48, play: (e) => e.playPrecisionClick(2200, 920, 0.22) },
   { id: 'ramInstall', time: 3.15, play: (e) => e.playDualClick(1850, 1180, 0.2) },
+  { id: 'cpuFanStartup', time: CPU_FAN_TIMING.startupStart, play: (e) => e.playFanMotorStart(0.95, 0.16) },
   { id: 'ssdInstall', time: 3.4, play: (e) => e.playPrecisionClick(1620, 760, 0.18) },
+  { id: 'cpuFanWhoosh', time: CPU_FAN_TIMING.travelStart, play: (e) => e.playFanApproachWhoosh(1.02, 0.19) },
   { id: 'gpuInstall', time: 4.0, play: (e) => e.playGpuSlide(0.28, 0.32) },
   { id: 'psuInstall', time: 4.3, play: (e) => e.playHeavyPlace(210, 78, 0.22, 0.28) },
   { id: 'coolerInstall', time: 4.95, play: (e) => e.playMechClick(620, 260, 0.11, 0.22) },
+  { id: 'cpuFanAlign', time: CPU_FAN_TIMING.alignSound, play: (e) => e.playMechClick(760, 340, 0.11, 0.17) },
   { id: 'fansFront', time: 5.22, play: (e) => e.playMechClick(1080, 480, 0.085, 0.18) },
   { id: 'fanRear', time: 5.38, play: (e) => e.playMechClick(1240, 620, 0.075, 0.16) },
+  { id: 'cpuFanLock', time: CPU_FAN_TIMING.lockPeak, play: (e) => e.playFanLockClunk(0.28) },
+  { id: 'cpuFanHum', time: CPU_FAN_TIMING.lockPeak + 0.06, play: (e) => e.playFanContinuousHum(CPU_FAN_TIMING.humEnd - (CPU_FAN_TIMING.lockPeak + 0.06), 0.11) },
   { id: 'glassSlide', time: 6.05, play: (e) => e.playGlassSlide(0.42, 0.16) },
   { id: 'glassLock', time: 6.84, play: (e) => e.playGlassLock(0.24) },
   { id: 'rgbPowerOn', time: TIMELINE_MARKERS.powerOnStart, play: (e) => e.playRgbPowerUp(0.68, 0.22) },
@@ -299,6 +304,170 @@ export function createAssemblySoundEngine({ onStateChange } = {}) {
         osc.start(now);
         osc.stop(now + dur + 0.04);
       });
+    },
+
+    playFanMotorStart(dur, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(320, now);
+      lp.frequency.exponentialRampToValueAtTime(1180, now + dur * 0.78);
+      lp.frequency.exponentialRampToValueAtTime(760, now + dur);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(vol, now + 0.2);
+      g.gain.setValueAtTime(vol * 0.82, now + dur * 0.72);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      lp.connect(g).connect(masterGain);
+
+      // Dual harmonic electric brushless-fan spin-up pitch ramp
+      [
+        { type: 'triangle', f0: 92, f1: 245, w: 0.7 },
+        { type: 'sine', f0: 184, f1: 490, w: 0.35 },
+      ].forEach(({ type, f0, f1, w }) => {
+        const osc = track(ctx.createOscillator());
+        osc.type = type;
+        osc.frequency.setValueAtTime(f0, now);
+        osc.frequency.exponentialRampToValueAtTime(f1, now + dur * 0.88);
+        const og = ctx.createGain();
+        og.gain.value = w;
+        osc.connect(og).connect(lp);
+        osc.start(now);
+        osc.stop(now + dur + 0.04);
+      });
+
+      // Soft blade-start air rustle
+      const src = track(ctx.createBufferSource());
+      src.buffer = noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.0;
+      bp.frequency.setValueAtTime(280, now);
+      bp.frequency.exponentialRampToValueAtTime(720, now + dur);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.linearRampToValueAtTime(vol * 0.55, now + dur * 0.5);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(bp).connect(ng).connect(masterGain);
+      src.start(now);
+      src.stop(now + dur + 0.04);
+    },
+
+    playFanApproachWhoosh(dur, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      // Right-to-left passing air rush peaking mid-arc near the camera
+      const src = track(ctx.createBufferSource());
+      src.buffer = noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.9;
+      bp.frequency.setValueAtTime(260, now);
+      bp.frequency.exponentialRampToValueAtTime(690, now + dur * 0.48);
+      bp.frequency.exponentialRampToValueAtTime(290, now + dur);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.exponentialRampToValueAtTime(vol, now + dur * 0.42);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(bp).connect(ng).connect(masterGain);
+      src.start(now);
+      src.stop(now + dur + 0.05);
+
+      // Subtle passing Doppler motor hum
+      const osc = track(ctx.createOscillator());
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(242, now);
+      osc.frequency.exponentialRampToValueAtTime(268, now + dur * 0.45);
+      osc.frequency.exponentialRampToValueAtTime(218, now + dur);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.0001, now);
+      og.gain.linearRampToValueAtTime(vol * 0.34, now + dur * 0.4);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(og).connect(masterGain);
+      osc.start(now);
+      osc.stop(now + dur + 0.05);
+    },
+
+    playFanLockClunk(vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      // Low damped seating clunk
+      const thud = track(ctx.createOscillator());
+      thud.type = 'triangle';
+      thud.frequency.setValueAtTime(420, now);
+      thud.frequency.exponentialRampToValueAtTime(102, now + 0.11);
+      const tg = ctx.createGain();
+      tg.gain.setValueAtTime(0.0001, now);
+      tg.gain.linearRampToValueAtTime(vol * 0.9, now + 0.005);
+      tg.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+      thud.connect(tg).connect(masterGain);
+      thud.start(now);
+      thud.stop(now + 0.15);
+
+      // Crisp metallic mounting-clip snap
+      const snap = track(ctx.createOscillator());
+      snap.type = 'sine';
+      snap.frequency.setValueAtTime(1960, now + 0.008);
+      snap.frequency.exponentialRampToValueAtTime(860, now + 0.052);
+      const sg = ctx.createGain();
+      sg.gain.setValueAtTime(0.0001, now + 0.008);
+      sg.gain.linearRampToValueAtTime(vol * 0.55, now + 0.011);
+      sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.068);
+      snap.connect(sg).connect(masterGain);
+      snap.start(now + 0.008);
+      snap.stop(now + 0.08);
+
+      // Tight mechanical impact transient
+      const src = track(ctx.createBufferSource());
+      src.buffer = noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1450;
+      bp.Q.value = 2.6;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(vol * 0.5, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+      src.connect(bp).connect(ng).connect(masterGain);
+      src.start(now);
+      src.stop(now + 0.06);
+    },
+
+    playFanContinuousHum(dur, vol) {
+      if (!canPlay() || dur <= 0.15) return;
+      const now = ctx.currentTime;
+      // Gentle post-install airflow bed blending smoothly into power-on fanSpinUp
+      const src = track(ctx.createBufferSource());
+      src.buffer = noiseBuffer;
+      src.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.2;
+      bp.frequency.setValueAtTime(420, now);
+      bp.frequency.linearRampToValueAtTime(480, now + dur * 0.65);
+      bp.frequency.linearRampToValueAtTime(620, now + dur);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.linearRampToValueAtTime(vol, now + 0.22);
+      ng.gain.setValueAtTime(vol * 0.9, now + Math.max(0.25, dur - 0.58));
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(bp).connect(ng).connect(masterGain);
+      src.start(now);
+      src.stop(now + dur + 0.05);
+
+      // Subtle steady brushless motor undertone
+      const osc = track(ctx.createOscillator());
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(178, now);
+      osc.frequency.linearRampToValueAtTime(192, now + dur);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.0001, now);
+      og.gain.linearRampToValueAtTime(vol * 0.22, now + 0.22);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(og).connect(masterGain);
+      osc.start(now);
+      osc.stop(now + dur + 0.05);
     },
 
     playFanSpinUp(dur, vol) {

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {
   ASSEMBLY_STEPS,
   CASE_UNYAW_RAD,
+  CPU_FAN_MOUNT,
   GLASS_PANEL_MOUNT,
   PC_MODELS,
   RGB_PALETTE,
@@ -63,6 +64,7 @@ const SCREEN_ON_COLOR = new THREE.Color('#ffffff');
 export default function ComponentAssembly({
   registryRef,
   powerRef,
+  cpuFanStateRef,
   rgbEnabled = true,
   reducedMotion = false,
   profile,
@@ -75,6 +77,8 @@ export default function ComponentAssembly({
   const psuGroupRef = useRef(null);
   const storageGroupRef = useRef(null);
   const glassGroupRef = useRef(null);
+  const cpuFanGroupRef = useRef(null);
+  const cpuFanBladesRef = useRef(null);
   const monitorGroupRef = useRef(null);
   const monitorScreenMatRef = useRef(null);
   const monitorLedMatRef = useRef(null);
@@ -85,6 +89,7 @@ export default function ComponentAssembly({
   const stripColor = useMemo(() => new THREE.Color(), []);
   const rgbGroupsRef = useRef({ fans: [], strips: [] });
   const fanActionRef = useRef(null);
+  const cpuFanExtraSpinRef = useRef(0);
 
   // Load verified CC-BY GLBs (Meshopt enabled, zero external Draco CDN requests)
   const caseGltf = useGLTF(PC_MODELS.case, false, true);
@@ -219,6 +224,24 @@ export default function ComponentAssembly({
       stripMats,
     };
   }, [caseGltf.scene, usePhysicalGlass, enableMeshShadows]);
+
+  // Borrow the verified circular blade mesh geometry (Object_95) already loaded inside case.glb
+  // so the dedicated CPU cooling fan adds 0 extra network bytes and 0 extra textures.
+  const cpuFanAsset = useMemo(() => {
+    const srcFan = caseGltf.scene.getObjectByName('Object_143');
+    if (!srcFan?.geometry) return null;
+    const mat = srcFan.material.clone();
+    mat.emissive = RGB_STOP_1.clone();
+    mat.emissiveIntensity = 0;
+    mat.toneMapped = true;
+    return { geometry: srcFan.geometry, material: mat };
+  }, [caseGltf.scene]);
+
+  useEffect(() => {
+    return () => {
+      cpuFanAsset?.material?.dispose();
+    };
+  }, [cpuFanAsset]);
 
   const psuFit = useMemo(() => {
     const fit = fitStandaloneBox(psuGltf.scene, STANDALONE_MOUNTS.psu.targetSize);
@@ -395,10 +418,22 @@ export default function ComponentAssembly({
           });
         }
       });
+      if (cpuFanGroupRef.current) {
+        cpuFanGroupRef.current.position.set(...CPU_FAN_MOUNT.entryPos);
+        cpuFanGroupRef.current.rotation.set(...CPU_FAN_MOUNT.entryRot);
+      }
+    } else if (cpuFanGroupRef.current) {
+      cpuFanGroupRef.current.position.set(...CPU_FAN_MOUNT.targetPos);
+      cpuFanGroupRef.current.rotation.set(...CPU_FAN_MOUNT.targetRot);
     }
 
     registryRef.current = {
       steps: entries,
+      cpuFanGroup: cpuFanGroupRef.current,
+      cpuFanBlades: cpuFanBladesRef.current,
+      resetCpuFanExtraSpin: () => {
+        cpuFanExtraSpinRef.current = 0;
+      },
       monitorGroup: monitorGroupRef.current,
       monitorScreenMat: monitorScreenMatRef.current,
     };
@@ -447,18 +482,33 @@ export default function ComponentAssembly({
   }, [actions]);
 
   // Update RGB glow (individual staggered fan ignition!), fan rotation speed & monitor screen brightness
-  useFrame(({ clock }) => {
+  useFrame(({ clock }, delta) => {
     const p = powerRef?.current || {
       fanRgb: [1, 1, 1, 1],
       stripRgb: 1,
       fanSpeed: 1,
       monitorGlow: 1,
     };
+    const cf = cpuFanStateRef?.current;
 
     if (fanActionRef.current) {
       const spd = reducedMotion ? 0 : (p.fanSpeed ?? 0);
       fanActionRef.current.paused = spd <= 0.001;
       fanActionRef.current.setEffectiveTimeScale(spd * 1.35);
+    }
+
+    // Rotate CPU fan blades independently around local Y axis inside its +Z-facing pivot.
+    // Timeline angle keeps scrubbing deterministic; extraSpin keeps blades alive during hero hold.
+    if (cpuFanBladesRef.current && cf) {
+      if (reducedMotion) {
+        cpuFanExtraSpinRef.current = 0;
+        cpuFanBladesRef.current.rotation.y = 0;
+      } else {
+        if (cf.continueSpin) {
+          cpuFanExtraSpinRef.current += Math.min(delta, 0.05) * CPU_FAN_MOUNT.spinRateRadPerSec * (cf.spinSpeed ?? 1);
+        }
+        cpuFanBladesRef.current.rotation.y = -(cf.angle + cpuFanExtraSpinRef.current);
+      }
     }
 
     const mg = p.monitorGlow ?? 0;
@@ -484,6 +534,10 @@ export default function ComponentAssembly({
         m.emissive.copy(RGB_OFF);
         m.emissiveIntensity = 0;
       });
+      if (cpuFanAsset?.material) {
+        cpuFanAsset.material.emissive.copy(RGB_OFF);
+        cpuFanAsset.material.emissiveIntensity = 0;
+      }
       return;
     }
 
@@ -501,9 +555,21 @@ export default function ComponentAssembly({
       m.emissive.copy(stripColor);
       m.emissiveIntensity = (p.stripRgb ?? 0) * 1.25;
     });
+
+    // Dedicated CPU fan transitions smoothly from subtle startup shimmer into full coordinated RGB
+    if (cpuFanAsset?.material) {
+      const cpuGlow = Math.max(cf?.glow ?? 0, p.stripRgb ?? 0);
+      sampleRgbPalette(basePhase + 0.04, fanColor);
+      cpuFanAsset.material.emissive.copy(fanColor);
+      cpuFanAsset.material.emissiveIntensity = cpuGlow * 1.28;
+    }
   });
 
   const gp = GLASS_PANEL_MOUNT;
+  const cfCfg = CPU_FAN_MOUNT;
+  const halfF = cfCfg.size / 2;
+  const barT = 0.032;
+  const padOffset = halfF - 0.032;
 
   return (
     <group name="workstation-root">
@@ -544,6 +610,83 @@ export default function ComponentAssembly({
             scale={storageFit.scale}
             position={storageFit.offset}
           />
+        </group>
+
+        {/* Dedicated CPU cooling fan: fixed anodized housing + independently spinning reused Object_95 blades */}
+        <group
+          ref={cpuFanGroupRef}
+          name="standalone-cpu-fan"
+          position={cfCfg.targetPos}
+          rotation={cfCfg.targetRot}
+        >
+          <group name="cpu-fan-housing">
+            {/* Perimeter frame bars (top, bottom, left, right) */}
+            <mesh position={[0, halfF - barT / 2, 0]}>
+              <boxGeometry args={[cfCfg.size, barT, cfCfg.depth]} />
+              <meshStandardMaterial color="#161923" metalness={0.76} roughness={0.34} />
+            </mesh>
+            <mesh position={[0, -halfF + barT / 2, 0]}>
+              <boxGeometry args={[cfCfg.size, barT, cfCfg.depth]} />
+              <meshStandardMaterial color="#161923" metalness={0.76} roughness={0.34} />
+            </mesh>
+            <mesh position={[-halfF + barT / 2, 0, 0]}>
+              <boxGeometry args={[barT, cfCfg.size - barT * 2, cfCfg.depth]} />
+              <meshStandardMaterial color="#161923" metalness={0.76} roughness={0.34} />
+            </mesh>
+            <mesh position={[halfF - barT / 2, 0, 0]}>
+              <boxGeometry args={[barT, cfCfg.size - barT * 2, cfCfg.depth]} />
+              <meshStandardMaterial color="#161923" metalness={0.76} roughness={0.34} />
+            </mesh>
+
+            {/* Circular inner airflow shroud ring */}
+            <mesh position={[0, 0, 0]}>
+              <cylinderGeometry args={[0.205, 0.205, cfCfg.depth * 0.92, 28, 1, true]} />
+              <meshStandardMaterial
+                color="#1c212e"
+                metalness={0.68}
+                roughness={0.36}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+
+            {/* Front hairline rim bevel so housing silhouette reads clearly in flight */}
+            <mesh position={[0, 0, cfCfg.depth / 2]}>
+              <ringGeometry args={[0.194, 0.214, 28]} />
+              <meshStandardMaterial color="#2c3448" metalness={0.82} roughness={0.26} />
+            </mesh>
+
+            {/* 4 corner mounting screws / anti-vibration pads */}
+            {[
+              [-padOffset, padOffset],
+              [padOffset, padOffset],
+              [-padOffset, -padOffset],
+              [padOffset, -padOffset],
+            ].map(([sx, sy], idx) => (
+              <mesh key={idx} position={[sx, sy, cfCfg.depth / 2 + 0.002]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.016, 0.016, 0.01, 10]} />
+                <meshStandardMaterial color="#3b4254" metalness={0.88} roughness={0.24} />
+              </mesh>
+            ))}
+
+            {/* Rear heatsink mounting collar seating flush against CPU surface (z=-0.375) */}
+            <mesh position={[0, 0, -cfCfg.depth / 2 - 0.03]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.132, 0.145, 0.06, 20]} />
+              <meshStandardMaterial color="#1f2433" metalness={0.82} roughness={0.3} />
+            </mesh>
+          </group>
+
+          {/* Orientation pivot maps Object_95's local Y spin axis strictly onto PC-local +Z */}
+          {cpuFanAsset && (
+            <group name="cpu-fan-blade-pivot" rotation={[Math.PI / 2, 0, 0]}>
+              <mesh
+                ref={cpuFanBladesRef}
+                name="cpu-fan-blades"
+                geometry={cpuFanAsset.geometry}
+                material={cpuFanAsset.material}
+                scale={cfCfg.bladeScale}
+              />
+            </group>
+          )}
         </group>
 
         {/* Outer tempered-glass side panel with thin dark anodized perimeter frame */}
