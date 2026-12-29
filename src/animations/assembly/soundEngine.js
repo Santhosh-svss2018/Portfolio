@@ -1,0 +1,497 @@
+/**
+ * Procedural Web Audio API sound engine synchronized with AssemblyConfig.js timestamps.
+ * Zero external audio assets, zero third-party dependencies, subtle & cinematic mixing.
+ */
+
+import { TIMELINE_MARKERS } from './AssemblyConfig.js';
+
+// Exact event timestamps aligned to AssemblyConfig.js (do not alter visual timeline for audio)
+export const SOUND_EVENTS = [
+  { id: 'cameraApproach', time: 0.08, play: (e) => e.playWhoosh(1.75, 190, 520, 140, 0.22) },
+  { id: 'chassisPlace', time: 1.55, play: (e) => e.playHeavyPlace(118, 46, 0.34, 0.34) },
+  { id: 'moboInstall', time: 2.15, play: (e) => e.playMechClick(440, 190, 0.13, 0.28) },
+  { id: 'cpuInstall', time: 2.48, play: (e) => e.playPrecisionClick(2200, 920, 0.22) },
+  { id: 'ramInstall', time: 3.15, play: (e) => e.playDualClick(1850, 1180, 0.2) },
+  { id: 'ssdInstall', time: 3.4, play: (e) => e.playPrecisionClick(1620, 760, 0.18) },
+  { id: 'gpuInstall', time: 4.0, play: (e) => e.playGpuSlide(0.28, 0.32) },
+  { id: 'psuInstall', time: 4.3, play: (e) => e.playHeavyPlace(210, 78, 0.22, 0.28) },
+  { id: 'coolerInstall', time: 4.95, play: (e) => e.playMechClick(620, 260, 0.11, 0.22) },
+  { id: 'fansFront', time: 5.22, play: (e) => e.playMechClick(1080, 480, 0.085, 0.18) },
+  { id: 'fanRear', time: 5.38, play: (e) => e.playMechClick(1240, 620, 0.075, 0.16) },
+  { id: 'glassSlide', time: 6.05, play: (e) => e.playGlassSlide(0.42, 0.16) },
+  { id: 'glassLock', time: 6.84, play: (e) => e.playGlassLock(0.24) },
+  { id: 'rgbPowerOn', time: TIMELINE_MARKERS.powerOnStart, play: (e) => e.playRgbPowerUp(0.68, 0.22) },
+  { id: 'fanSpinUp', time: TIMELINE_MARKERS.powerOnStart + 0.4, play: (e) => e.playFanSpinUp(2.3, 0.22) },
+  { id: 'pcStartup', time: TIMELINE_MARKERS.powerOnStart + 0.85, play: (e) => e.playStartupChord(1.65, 0.2) },
+  { id: 'monitorWhoosh', time: TIMELINE_MARKERS.monitorStart, play: (e) => e.playWhoosh(1.25, 240, 660, 170, 0.22) },
+  { id: 'portfolioChime', time: TIMELINE_MARKERS.monitorEnd - 0.18, play: (e) => e.playChime(0.2) },
+];
+
+export function createAssemblySoundEngine({ onStateChange } = {}) {
+  let ctx = null;
+  let masterGain = null;
+  let noiseBuffer = null;
+  let enabled = true;
+  let disposed = false;
+  let lastTime = -0.01;
+  let currentTimelineTime = 0;
+  let fired = new Set();
+  const activeNodes = new Set();
+
+  const notifyState = () => {
+    if (!onStateChange || disposed) return;
+    const blocked = Boolean(enabled && (!ctx || ctx.state !== 'running'));
+    onStateChange({ enabled, blocked });
+  };
+
+  function ensureContext() {
+    if (disposed || typeof window === 'undefined') return null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    if (!ctx) {
+      ctx = new AudioCtx();
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.value = -16;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.005;
+      compressor.release.value = 0.15;
+
+      masterGain = ctx.createGain();
+      masterGain.gain.value = enabled ? 0.42 : 0;
+
+      masterGain.connect(compressor);
+      compressor.connect(ctx.destination);
+
+      // Soft pink-ish noise buffer reused across whooshes, clicks, glass & airflow
+      const sr = ctx.sampleRate;
+      const len = sr * 2.5;
+      noiseBuffer = ctx.createBuffer(1, len, sr);
+      const data = noiseBuffer.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.95 * b2 + white * 0.048;
+        data[i] = (b0 + b1 + b2 + white * 0.18) * 1.1;
+      }
+
+      ctx.onstatechange = notifyState;
+    }
+    return ctx;
+  }
+
+  function track(node) {
+    activeNodes.add(node);
+    const origEnded = node.onended;
+    node.onended = () => {
+      activeNodes.delete(node);
+      if (typeof origEnded === 'function') origEnded();
+    };
+    return node;
+  }
+
+  function canPlay() {
+    return Boolean(!disposed && enabled && ctx && ctx.state === 'running' && masterGain);
+  }
+
+  // --- Synthesized Foley & Cinematic SFX Primitives ---
+  const synth = {
+    playWhoosh(dur, fStart, fPeak, fEnd, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      const src = track(ctx.createBufferSource());
+      src.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.6;
+      filter.frequency.setValueAtTime(fStart, now);
+      filter.frequency.exponentialRampToValueAtTime(fPeak, now + dur * 0.42);
+      filter.frequency.exponentialRampToValueAtTime(fEnd, now + dur);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(vol, now + dur * 0.32);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      src.connect(filter).connect(gain).connect(masterGain);
+      src.start(now);
+      src.stop(now + dur + 0.04);
+    },
+
+    playHeavyPlace(fStart, fEnd, dur, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      const osc = track(ctx.createOscillator());
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(fStart, now);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, now + dur * 0.72);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.0001, now);
+      og.gain.linearRampToValueAtTime(vol, now + 0.012);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(og).connect(masterGain);
+      osc.start(now);
+      osc.stop(now + dur + 0.03);
+
+      const src = track(ctx.createBufferSource());
+      src.buffer = noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 540;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(vol * 0.45, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      src.connect(filter).connect(ng).connect(masterGain);
+      src.start(now);
+      src.stop(now + 0.16);
+    },
+
+    playMechClick(fStart, fEnd, dur, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      const osc = track(ctx.createOscillator());
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(fStart, now);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, now + dur);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.0001, now);
+      og.gain.linearRampToValueAtTime(vol * 0.7, now + 0.005);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(og).connect(masterGain);
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+
+      const src = track(ctx.createBufferSource());
+      src.buffer = noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = fStart * 1.9;
+      bp.Q.value = 2.8;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(vol * 0.55, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+      src.connect(bp).connect(ng).connect(masterGain);
+      src.start(now);
+      src.stop(now + 0.06);
+    },
+
+    playPrecisionClick(fStart, fEnd, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      const osc = track(ctx.createOscillator());
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(fStart, now);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, now + 0.038);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+      osc.connect(g).connect(masterGain);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    },
+
+    playDualClick(f1, f2, vol) {
+      synth.playPrecisionClick(f1, f1 * 0.52, vol);
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      const osc = track(ctx.createOscillator());
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f2, now + 0.055);
+      osc.frequency.exponentialRampToValueAtTime(f2 * 0.45, now + 0.095);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now + 0.055);
+      g.gain.linearRampToValueAtTime(vol * 0.9, now + 0.058);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+      osc.connect(g).connect(masterGain);
+      osc.start(now + 0.055);
+      osc.stop(now + 0.12);
+    },
+
+    playGpuSlide(dur, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      const src = track(ctx.createBufferSource());
+      src.buffer = noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 2.2;
+      bp.frequency.setValueAtTime(620, now);
+      bp.frequency.exponentialRampToValueAtTime(280, now + dur);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.linearRampToValueAtTime(vol * 0.6, now + 0.04);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(bp).connect(ng).connect(masterGain);
+      src.start(now);
+      src.stop(now + dur + 0.03);
+
+      // Firm PCIe latch click at end of slide
+      const osc = track(ctx.createOscillator());
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(360, now + dur * 0.78);
+      osc.frequency.exponentialRampToValueAtTime(110, now + dur * 0.78 + 0.09);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(0.0001, now + dur * 0.78);
+      og.gain.linearRampToValueAtTime(vol * 0.85, now + dur * 0.78 + 0.006);
+      og.gain.exponentialRampToValueAtTime(0.0001, now + dur * 0.78 + 0.1);
+      osc.connect(og).connect(masterGain);
+      osc.start(now + dur * 0.78);
+      osc.stop(now + dur * 0.78 + 0.12);
+    },
+
+    playGlassSlide(dur, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      const src = track(ctx.createBufferSource());
+      src.buffer = noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'bandpass';
+      hp.Q.value = 3.2;
+      hp.frequency.setValueAtTime(1850, now);
+      hp.frequency.exponentialRampToValueAtTime(1250, now + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(hp).connect(g).connect(masterGain);
+      src.start(now);
+      src.stop(now + dur + 0.03);
+    },
+
+    playGlassLock(vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      [1480, 2220].forEach((freq, i) => {
+        const osc = track(ctx.createOscillator());
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.012);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now + i * 0.012);
+        g.gain.linearRampToValueAtTime(vol * (i === 0 ? 0.55 : 0.3), now + i * 0.012 + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.012 + 0.22);
+        osc.connect(g).connect(masterGain);
+        osc.start(now + i * 0.012);
+        osc.stop(now + i * 0.012 + 0.24);
+      });
+    },
+
+    playRgbPowerUp(dur, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      [220, 440].forEach((base, idx) => {
+        const osc = track(ctx.createOscillator());
+        osc.type = idx === 0 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(base, now);
+        osc.frequency.exponentialRampToValueAtTime(base * 2.1, now + dur);
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(600, now);
+        lp.frequency.exponentialRampToValueAtTime(2200, now + dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.exponentialRampToValueAtTime(vol * (idx === 0 ? 0.65 : 0.35), now + 0.14);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(lp).connect(g).connect(masterGain);
+        osc.start(now);
+        osc.stop(now + dur + 0.04);
+      });
+    },
+
+    playFanSpinUp(dur, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      const src = track(ctx.createBufferSource());
+      src.buffer = noiseBuffer;
+      src.loop = true;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(190, now);
+      bp.frequency.exponentialRampToValueAtTime(760, now + dur * 0.55);
+      bp.frequency.exponentialRampToValueAtTime(520, now + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(vol, now + dur * 0.45);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(bp).connect(g).connect(masterGain);
+      src.start(now);
+      src.stop(now + dur + 0.05);
+    },
+
+    playStartupChord(dur, vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      // Warm subtle workstation power-on pad (C4 - G4 - B4 - D5)
+      const freqs = [261.63, 392.0, 493.88, 587.33];
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(420, now);
+      lp.frequency.exponentialRampToValueAtTime(1800, now + 0.45);
+      lp.frequency.exponentialRampToValueAtTime(700, now + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.22);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      lp.connect(g).connect(masterGain);
+
+      freqs.forEach((f, idx) => {
+        const osc = track(ctx.createOscillator());
+        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        osc.detune.setValueAtTime((idx - 1.5) * 4, now);
+        osc.connect(lp);
+        osc.start(now);
+        osc.stop(now + dur + 0.06);
+      });
+    },
+
+    playChime(vol) {
+      if (!canPlay()) return;
+      const now = ctx.currentTime;
+      [523.25, 783.99, 1046.5].forEach((f, idx) => {
+        const start = now + idx * 0.055;
+        const osc = track(ctx.createOscillator());
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, start);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.linearRampToValueAtTime(vol * (idx === 2 ? 0.55 : 0.75), start + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + 0.75);
+        osc.connect(g).connect(masterGain);
+        osc.start(start);
+        osc.stop(start + 0.8);
+      });
+    },
+  };
+
+  function skipMissedEvents(upToTime) {
+    for (const evt of SOUND_EVENTS) {
+      if (evt.time < upToTime) fired.add(evt.id);
+    }
+  }
+
+  function stopActiveVoices() {
+    activeNodes.forEach((node) => {
+      try {
+        node.stop();
+      } catch {
+        // already stopped
+      }
+    });
+    activeNodes.clear();
+  }
+
+  // Browser autoplay unlock: resumes AudioContext on first user interaction without replaying missed sounds
+  const handleUnlockGesture = () => {
+    if (disposed || !enabled) return;
+    const c = ensureContext();
+    if (!c) return;
+    if (c.state === 'suspended') {
+      c.resume()
+        .then(() => {
+          skipMissedEvents(currentTimelineTime);
+          notifyState();
+        })
+        .catch(() => notifyState());
+    } else {
+      notifyState();
+    }
+  };
+
+  const unlockEvents = ['pointerdown', 'keydown', 'touchstart'];
+  if (typeof window !== 'undefined') {
+    unlockEvents.forEach((ev) => window.addEventListener(ev, handleUnlockGesture, { passive: true }));
+  }
+
+  // Attempt immediate initialization (succeeds silently if autoplay policy allows)
+  const initialCtx = ensureContext();
+  if (initialCtx && initialCtx.state === 'suspended') {
+    initialCtx.resume().catch(() => {}).finally(notifyState);
+  } else {
+    notifyState();
+  }
+
+  return {
+    setEnabled(next) {
+      enabled = Boolean(next);
+      if (enabled) {
+        const c = ensureContext();
+        if (c && c.state === 'suspended') {
+          c.resume()
+            .then(() => {
+              skipMissedEvents(currentTimelineTime);
+              notifyState();
+            })
+            .catch(() => notifyState());
+        }
+      } else {
+        stopActiveVoices();
+      }
+      if (masterGain && ctx) {
+        masterGain.gain.setTargetAtTime(enabled ? 0.42 : 0, ctx.currentTime, 0.025);
+      }
+      notifyState();
+    },
+
+    onTimelineTick(time) {
+      currentTimelineTime = time;
+      const dt = time - lastTime;
+      lastTime = time;
+
+      // Ignore backwards movement or large seek jumps so scrubbing never triggers unwanted sounds
+      if (dt <= 0 || dt > 0.35) return;
+
+      for (const evt of SOUND_EVENTS) {
+        if (fired.has(evt.id)) continue;
+        if (time >= evt.time) {
+          fired.add(evt.id);
+          if (canPlay()) evt.play(synth);
+        }
+      }
+    },
+
+    onSeek(time) {
+      stopActiveVoices();
+      currentTimelineTime = time;
+      lastTime = time;
+      fired = new Set();
+      skipMissedEvents(time);
+    },
+
+    onReset() {
+      stopActiveVoices();
+      currentTimelineTime = 0;
+      lastTime = -0.01;
+      fired = new Set();
+    },
+
+    onPause() {
+      stopActiveVoices();
+    },
+
+    dispose({ graceful = false } = {}) {
+      if (disposed) return;
+      disposed = true;
+      if (typeof window !== 'undefined') {
+        unlockEvents.forEach((ev) => window.removeEventListener(ev, handleUnlockGesture));
+      }
+      const closeCtx = () => {
+        stopActiveVoices();
+        if (ctx && ctx.state !== 'closed') {
+          ctx.close().catch(() => {});
+        }
+        ctx = null;
+        masterGain = null;
+      };
+      if (graceful && ctx && ctx.state === 'running') {
+        setTimeout(closeCtx, 950);
+      } else {
+        closeCtx();
+      }
+    },
+  };
+}

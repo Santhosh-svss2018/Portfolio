@@ -1,0 +1,265 @@
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
+import ComponentAssembly from './assembly/ComponentAssembly.jsx';
+import PowerOnSequence from './assembly/PowerOnSequence.jsx';
+import CameraPath from './assembly/CameraPath.jsx';
+import AssemblyTimeline from './assembly/AssemblyTimeline.jsx';
+import AssemblyOverlay from './assembly/AssemblyOverlay.jsx';
+import { createAssemblySoundEngine } from './assembly/soundEngine.js';
+import LoadingFallback from './components/LoadingFallback.jsx';
+import WebGLFallback from './components/WebGLFallback.jsx';
+import SceneErrorBoundary from './components/SceneErrorBoundary.jsx';
+import './introScene.css';
+import './assemblyScene.css';
+
+function checkWebGLSupport() {
+  try {
+    const canvas = document.createElement('canvas');
+    const gl =
+      canvas.getContext('webgl2') ||
+      canvas.getContext('webgl') ||
+      canvas.getContext('experimental-webgl');
+    return Boolean(gl);
+  } catch {
+    return false;
+  }
+}
+
+export default function AssemblyScene({ onComplete, autoEnterPortfolio = true }) {
+  const [webglAvailable, setWebglAvailable] = useState(true);
+  const [contextLost, setContextLost] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [assemblyReady, setAssemblyReady] = useState(false);
+
+  const [phaseLabel, setPhaseLabel] = useState('Entering Workspace');
+  const [progress, setProgress] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [controlsEnabled, setControlsEnabled] = useState(false);
+  const [rgbEnabled, setRgbEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+
+  const registryRef = useRef(null);
+  const controllerRef = useRef(null);
+  const portalFadeRef = useRef(null);
+  const cleanupCanvasRef = useRef(null);
+  const soundEngineRef = useRef(null);
+  const completedRef = useRef(false);
+
+  const cameraStateRef = useRef({
+    approach: 0,
+    assemblyStage: 0,
+    toHero: 0,
+    monitor: 0,
+  });
+
+  const powerRef = useRef({
+    studioLight: 0.22,
+    fogReveal: 0.2,
+    fanRgb: [0, 0, 0, 0],
+    stripRgb: 0,
+    interiorLight: 0,
+    deskAmbient: 0,
+    fanSpeed: 0,
+    monitorGlow: 0,
+  });
+
+  useEffect(() => {
+    setWebglAvailable(checkWebGLSupport());
+    const engine = createAssemblySoundEngine({
+      onStateChange: ({ enabled, blocked }) => {
+        setSoundEnabled(enabled);
+        setAudioBlocked(blocked);
+      },
+    });
+    soundEngineRef.current = engine;
+
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (mq) {
+      setReducedMotion(mq.matches);
+      const onChange = (e) => setReducedMotion(e.matches);
+      mq.addEventListener('change', onChange);
+      return () => {
+        mq.removeEventListener('change', onChange);
+        cleanupCanvasRef.current?.();
+        engine.dispose({ graceful: completedRef.current });
+        soundEngineRef.current = null;
+      };
+    }
+
+    return () => {
+      cleanupCanvasRef.current?.();
+      engine.dispose({ graceful: completedRef.current });
+      soundEngineRef.current = null;
+    };
+  }, []);
+
+  const handleCreated = useCallback(({ gl }) => {
+    const canvas = gl.domElement;
+    const onLost = (e) => {
+      e.preventDefault();
+      setContextLost(true);
+    };
+    const onRestored = () => setContextLost(false);
+    canvas.addEventListener('webglcontextlost', onLost, false);
+    canvas.addEventListener('webglcontextrestored', onRestored, false);
+    cleanupCanvasRef.current = () => {
+      canvas.removeEventListener('webglcontextlost', onLost, false);
+      canvas.removeEventListener('webglcontextrestored', onRestored, false);
+    };
+  }, []);
+
+  const handleReady = useCallback(() => {
+    setAssemblyReady(true);
+  }, []);
+
+  const handleComplete = useCallback(() => {
+    if (completedRef.current) return;
+    completedRef.current = true;
+    onComplete?.();
+  }, [onComplete]);
+
+  const handleEnterPortfolio = useCallback(() => {
+    setControlsEnabled(false);
+    if (controllerRef.current) {
+      controllerRef.current.enterPortfolio();
+    } else {
+      handleComplete();
+    }
+  }, [handleComplete]);
+
+  const handleSkip = useCallback(() => {
+    handleComplete();
+  }, [handleComplete]);
+
+  const handleReplay = useCallback(() => {
+    completedRef.current = false;
+    setControlsEnabled(false);
+    controllerRef.current?.replay();
+  }, []);
+
+  const handleToggleSound = useCallback(() => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    soundEngineRef.current?.setEnabled(next);
+  }, [soundEnabled]);
+
+  const handleTimeUpdate = useCallback((t) => {
+    soundEngineRef.current?.onTimelineTick(t);
+  }, []);
+
+  const handleSoundReset = useCallback(() => {
+    soundEngineRef.current?.onReset();
+  }, []);
+
+  const handleSoundSeek = useCallback((t) => {
+    soundEngineRef.current?.onSeek(t);
+  }, []);
+
+  const handleSoundPause = useCallback(() => {
+    soundEngineRef.current?.onPause();
+  }, []);
+
+  if (!webglAvailable || contextLost) {
+    return (
+      <div className="asm-root">
+        <WebGLFallback
+          reason={
+            contextLost
+              ? 'WebGL rendering context was interrupted. You can continue straight to the portfolio.'
+              : undefined
+          }
+        />
+      </div>
+    );
+  }
+
+  return (
+    <section className="asm-root" aria-label="3D PC Assembly Cinematic Intro">
+      <AssemblyOverlay
+        phaseLabel={phaseLabel}
+        progress={progress}
+        isPaused={isPaused}
+        controlsEnabled={controlsEnabled}
+        rgbEnabled={rgbEnabled}
+        soundEnabled={soundEnabled}
+        audioBlocked={audioBlocked}
+        reducedMotion={reducedMotion}
+        onTogglePause={() => controllerRef.current?.togglePause()}
+        onReplay={handleReplay}
+        onToggleControls={() => setControlsEnabled((v) => !v)}
+        onToggleRgb={() => setRgbEnabled((v) => !v)}
+        onToggleSound={handleToggleSound}
+        onSeek={(ratio) => controllerRef.current?.seek(ratio)}
+        onEnterPortfolio={handleEnterPortfolio}
+        onSkip={handleSkip}
+      />
+
+      <SceneErrorBoundary>
+        <div className="asm-canvas-wrap">
+          <Suspense
+            fallback={
+              <LoadingFallback
+                label="Preparing 3D Workstation"
+                sub="Loading cabinet, PSU & NVMe hardware…"
+              />
+            }
+          >
+            <Canvas
+              shadows="percentage"
+              dpr={[1, 1.75]}
+              camera={{ fov: 36, near: 0.1, far: 95, position: [-7.8, 2.02, 16.2] }}
+              gl={{
+                antialias: true,
+                powerPreference: 'high-performance',
+                toneMapping: THREE.ACESFilmicToneMapping,
+                toneMappingExposure: 1.06,
+              }}
+              onCreated={handleCreated}
+            >
+              <PowerOnSequence
+                powerRef={powerRef}
+                rgbEnabled={rgbEnabled}
+                reducedMotion={reducedMotion}
+              />
+              <ComponentAssembly
+                registryRef={registryRef}
+                powerRef={powerRef}
+                rgbEnabled={rgbEnabled}
+                reducedMotion={reducedMotion}
+                onReady={handleReady}
+              />
+              <CameraPath
+                cameraStateRef={cameraStateRef}
+                controlsEnabled={controlsEnabled}
+                reducedMotion={reducedMotion}
+              />
+              <AssemblyTimeline
+                ready={assemblyReady}
+                registryRef={registryRef}
+                cameraStateRef={cameraStateRef}
+                powerRef={powerRef}
+                portalFadeRef={portalFadeRef}
+                reducedMotion={reducedMotion}
+                autoEnterPortfolio={autoEnterPortfolio}
+                onProgress={setProgress}
+                onPhaseChange={setPhaseLabel}
+                onPauseChange={setIsPaused}
+                onTimeUpdate={handleTimeUpdate}
+                onSoundReset={handleSoundReset}
+                onSoundSeek={handleSoundSeek}
+                onSoundPause={handleSoundPause}
+                onComplete={handleComplete}
+                controllerRef={controllerRef}
+              />
+            </Canvas>
+          </Suspense>
+        </div>
+      </SceneErrorBoundary>
+
+      <div ref={portalFadeRef} className="asm-portal-fade" aria-hidden="true" />
+      <div className="asm-vignette" aria-hidden="true" />
+    </section>
+  );
+}

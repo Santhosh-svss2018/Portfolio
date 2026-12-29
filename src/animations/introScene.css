@@ -1,0 +1,265 @@
+/* Isolated styles for the 3D glass-cabinet PC preview scene.
+   Does not modify or override any styles in src/styles/Portfolio.css. */
+
+.pc-intro-root {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background: radial-gradient(circle at 50% 42%, #222634 0%, #161922 58%, #0d0f15 100%);
+  color: #f4f4f5;
+  overflow: hidden;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  z-index: 9999;
+}
+
+.pc-intro-canvas-wrap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Subtle studio vignette framing the PC */
+.pc-intro-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 48%, rgba(4, 5, 8, 0.72) 100%);
+  z-index: 2;
+}
+
+/* Minimal top HUD bar */
+.pc-hud-top {
+  position: absolute;
+  top: 1.25rem;
+  left: 1.5rem;
+  right: 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.pc-hud-badge {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 9999px;
+  background: rgba(15, 17, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #e4e4e7;
+}
+
+.pc-hud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.85);
+}
+
+.pc-hud-actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.pc-hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 9999px;
+  background: rgba(15, 17, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f4f4f5;
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.pc-hud-btn:hover {
+  border-color: rgba(56, 189, 248, 0.6);
+  background: rgba(24, 28, 39, 0.88);
+}
+
+.pc-hud-btn--active {
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #7dd3fc;
+}
+
+/* Minimal bottom HUD strip */
+.pc-hud-bottom {
+  position: absolute;
+  bottom: 1.25rem;
+  left: 1.5rem;
+  right: 1.5rem;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.pc-hud-hint {
+  pointer-events: auto;
+  font-size: 0.76rem;
+  color: #a1a1aa;
+  background: rgba(12, 13, 18, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0.42rem 0.85rem;
+  border-radius: 9999px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.pc-hud-credit {
+  pointer-events: auto;
+  font-size: 0.72rem;
+  color: #8f93a2;
+  background: rgba(12, 13, 18, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0.42rem 0.85rem;
+  border-radius: 9999px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.pc-hud-credit a {
+  color: #cbd5e1;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.pc-hud-credit a:hover {
+  color: #38bdf8;
+}
+
+/* Loading state */
+.pc-loader-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  background: #0b0c10;
+  z-index: 20;
+}
+
+.pc-loader-spinner {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.08);
+  border-top-color: #38bdf8;
+  animation: pcSpin 0.85s linear infinite;
+}
+
+.pc-loader-label {
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #d4d4d8;
+}
+
+.pc-loader-sub {
+  font-size: 0.76rem;
+  color: #71717a;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+@keyframes pcSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Fallback / error cards */
+.pc-fallback-card {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  text-align: center;
+  background: radial-gradient(circle at 50% 45%, #161820 0%, #090a0e 100%);
+  gap: 0.9rem;
+  z-index: 30;
+}
+
+.pc-fallback-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #f4f4f5;
+  margin: 0;
+}
+
+.pc-fallback-desc {
+  max-width: 440px;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: #a1a1aa;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .pc-hud-top {
+    top: 0.85rem;
+    left: 0.85rem;
+    right: 0.85rem;
+    flex-wrap: wrap;
+  }
+
+  .pc-hud-bottom {
+    bottom: 0.85rem;
+    left: 0.85rem;
+    right: 0.85rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .pc-hud-badge {
+    font-size: 0.7rem;
+    padding: 0.42rem 0.8rem;
+  }
+
+  .pc-hud-btn {
+    font-size: 0.74rem;
+    padding: 0.42rem 0.8rem;
+  }
+
+  .pc-hud-hint,
+  .pc-hud-credit {
+    font-size: 0.68rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-loader-spinner {
+    animation: none;
+    border-top-color: #38bdf8;
+    border-right-color: #38bdf8;
+  }
+}
