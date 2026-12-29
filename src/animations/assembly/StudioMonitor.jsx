@@ -7,13 +7,14 @@ import { STUDIO_MONITOR } from './AssemblyConfig.js';
  * so the monitor screen feels authentic during the Hero Shot & Monitor-to-Portfolio transition.
  * Zero external image/network fetches and properly disposed on unmount.
  */
-function createPortfolioScreenTexture() {
+function createPortfolioScreenTexture(scale = 1, anisotropy = 4) {
   const width = 1024;
   const height = 576;
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext('2d');
+  if (scale !== 1) ctx.scale(scale, scale);
 
   // Deep navy portfolio background matching Portfolio.css
   const bg = ctx.createLinearGradient(0, 0, width, height);
@@ -195,7 +196,7 @@ function createPortfolioScreenTexture() {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = anisotropy;
   tex.needsUpdate = true;
   return tex;
 }
@@ -219,11 +220,18 @@ export default function StudioMonitor({
   monitorGroupRef,
   powerLedRef,
   rearBarRef,
+  profile,
 }) {
   const localScreenMatRef = useRef(null);
   const localLedRef = useRef(null);
   const localRearBarRef = useRef(null);
-  const screenTexture = useMemo(() => createPortfolioScreenTexture(), []);
+  const texScale = profile?.monitorTexScale ?? 1;
+  const anisotropy = profile?.anisotropy ?? 4;
+  const enableShadows = profile?.enableMeshShadows ?? true;
+  const screenTexture = useMemo(
+    () => createPortfolioScreenTexture(texScale, anisotropy),
+    [texScale, anisotropy]
+  );
 
   useEffect(() => {
     if (screenRef) screenRef.current = localScreenMatRef.current;
@@ -247,20 +255,20 @@ export default function StudioMonitor({
       rotation={[0, rotationY, 0]}
     >
       {/* Heavy matte anodized base plate */}
-      <mesh position={[0, 0.022, 0.02]} castShadow receiveShadow>
+      <mesh position={[0, 0.022, 0.02]} castShadow={enableShadows} receiveShadow={enableShadows}>
         <boxGeometry args={[0.88, 0.044, 0.56]} />
         <meshStandardMaterial color="#181b23" metalness={0.78} roughness={0.32} />
       </mesh>
 
       {/* Angled brushed aluminum neck stand */}
-      <mesh position={[0, 0.56, -0.14]} rotation={[0.14, 0, 0]} castShadow receiveShadow>
+      <mesh position={[0, 0.56, -0.14]} rotation={[0.14, 0, 0]} castShadow={enableShadows} receiveShadow={enableShadows}>
         <boxGeometry args={[0.18, 1.12, 0.065]} />
         <meshStandardMaterial color="#202430" metalness={0.82} roughness={0.28} />
       </mesh>
 
       {/* Display housing */}
       <group position={[0, screenCenterY, -0.02]}>
-        <mesh castShadow receiveShadow>
+        <mesh castShadow={enableShadows} receiveShadow={enableShadows}>
           <boxGeometry args={[frameW, frameH, panelDepth]} />
           <meshStandardMaterial color="#12151c" metalness={0.7} roughness={0.35} />
         </mesh>

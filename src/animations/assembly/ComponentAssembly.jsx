@@ -65,8 +65,11 @@ export default function ComponentAssembly({
   powerRef,
   rgbEnabled = true,
   reducedMotion = false,
+  profile,
   onReady,
 }) {
+  const usePhysicalGlass = profile?.usePhysicalGlass ?? true;
+  const enableMeshShadows = profile?.enableMeshShadows ?? true;
   const caseWrapRef = useRef(null);
   const caseAnimGroupRef = useRef(null);
   const psuGroupRef = useRef(null);
@@ -133,21 +136,33 @@ export default function ComponentAssembly({
       const matName = mat?.name || '';
 
       if (matName === 'PaletteMaterial002') {
-        const glassMat = new THREE.MeshPhysicalMaterial({
-          name: 'GpuGlassPhysical',
-          color: new THREE.Color('#1a2538'),
-          transparent: true,
-          opacity: 0.28,
-          roughness: 0.05,
-          metalness: 0.15,
-          ior: 1.52,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.03,
-          reflectivity: 0.92,
-          envMapIntensity: 2.0,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        });
+        const glassMat = usePhysicalGlass
+          ? new THREE.MeshPhysicalMaterial({
+              name: 'GpuGlassPhysical',
+              color: new THREE.Color('#1a2538'),
+              transparent: true,
+              opacity: 0.28,
+              roughness: 0.05,
+              metalness: 0.15,
+              ior: 1.52,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.03,
+              reflectivity: 0.92,
+              envMapIntensity: 2.0,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            })
+          : new THREE.MeshStandardMaterial({
+              name: 'GpuGlassMobile',
+              color: new THREE.Color('#1a2538'),
+              transparent: true,
+              opacity: 0.28,
+              roughness: 0.08,
+              metalness: 0.42,
+              envMapIntensity: 1.5,
+              depthWrite: false,
+              side: THREE.DoubleSide,
+            });
         child.material = glassMat;
         child.castShadow = false;
         child.receiveShadow = false;
@@ -190,8 +205,8 @@ export default function ComponentAssembly({
           }
         }
         child.material = nextMat;
-        child.castShadow = true;
-        child.receiveShadow = true;
+        child.castShadow = enableMeshShadows;
+        child.receiveShadow = enableMeshShadows;
         createdMaterials.push(nextMat);
       }
     });
@@ -203,7 +218,7 @@ export default function ComponentAssembly({
       fanMats,
       stripMats,
     };
-  }, [caseGltf.scene]);
+  }, [caseGltf.scene, usePhysicalGlass, enableMeshShadows]);
 
   const psuFit = useMemo(() => {
     const fit = fitStandaloneBox(psuGltf.scene, STANDALONE_MOUNTS.psu.targetSize);
@@ -215,12 +230,12 @@ export default function ComponentAssembly({
       if ('roughness' in m) m.roughness = Math.max(m.roughness, 0.36);
       if ('envMapIntensity' in m) m.envMapIntensity = 1.45;
       child.material = m;
-      child.castShadow = true;
-      child.receiveShadow = true;
+      child.castShadow = enableMeshShadows;
+      child.receiveShadow = enableMeshShadows;
       mats.push(m);
     });
     return { ...fit, mats };
-  }, [psuGltf.scene]);
+  }, [psuGltf.scene, enableMeshShadows]);
 
   const storageFit = useMemo(() => {
     const fit = fitStandaloneBox(storageGltf.scene, STANDALONE_MOUNTS.storage.targetSize);
@@ -233,11 +248,11 @@ export default function ComponentAssembly({
       if ('envMapIntensity' in m) m.envMapIntensity = 1.4;
       child.material = m;
       child.castShadow = false;
-      child.receiveShadow = true;
+      child.receiveShadow = enableMeshShadows;
       mats.push(m);
     });
     return { ...fit, mats };
-  }, [storageGltf.scene]);
+  }, [storageGltf.scene, enableMeshShadows]);
 
   // Register exact local-space flight offsets once transforms are mounted
   useLayoutEffect(() => {
@@ -539,20 +554,33 @@ export default function ComponentAssembly({
         >
           <mesh renderOrder={4}>
             <boxGeometry args={[gp.width, gp.height, gp.thickness]} />
-            <meshPhysicalMaterial
-              color="#1b263b"
-              transparent
-              opacity={0.18}
-              roughness={0.04}
-              metalness={0.16}
-              ior={1.52}
-              clearcoat={1}
-              clearcoatRoughness={0.03}
-              reflectivity={0.88}
-              envMapIntensity={1.85}
-              depthWrite={false}
-              side={THREE.DoubleSide}
-            />
+            {usePhysicalGlass ? (
+              <meshPhysicalMaterial
+                color="#1b263b"
+                transparent
+                opacity={0.18}
+                roughness={0.04}
+                metalness={0.16}
+                ior={1.52}
+                clearcoat={1}
+                clearcoatRoughness={0.03}
+                reflectivity={0.88}
+                envMapIntensity={1.85}
+                depthWrite={false}
+                side={THREE.DoubleSide}
+              />
+            ) : (
+              <meshStandardMaterial
+                color="#1b263b"
+                transparent
+                opacity={0.22}
+                roughness={0.08}
+                metalness={0.44}
+                envMapIntensity={1.45}
+                depthWrite={false}
+                side={THREE.DoubleSide}
+              />
+            )}
           </mesh>
           {/* Thin top/bottom/left/right dark bezel trim so glass boundaries read unmistakably */}
           <mesh position={[0, gp.height / 2 - 0.02, 0.002]}>
@@ -579,6 +607,7 @@ export default function ComponentAssembly({
         powerRef={powerRef}
         rgbEnabled={rgbEnabled}
         reducedMotion={reducedMotion}
+        profile={profile}
       />
 
       {/* Workstation studio monitor displaying Santhosh's portfolio hero */}
@@ -587,6 +616,7 @@ export default function ComponentAssembly({
         screenRef={monitorScreenMatRef}
         powerLedRef={monitorLedMatRef}
         rearBarRef={monitorRearBarMatRef}
+        profile={profile}
       />
     </group>
   );

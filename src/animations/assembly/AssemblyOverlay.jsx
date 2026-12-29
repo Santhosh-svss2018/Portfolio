@@ -6,6 +6,7 @@ export default function AssemblyOverlay({
   rgbEnabled,
   soundEnabled,
   audioBlocked,
+  showSoundPrompt = false,
   reducedMotion,
   onTogglePause,
   onReplay,
@@ -83,6 +84,35 @@ export default function AssemblyOverlay({
             Skip
           </button>
         </div>
+      </div>
+
+      {/* Subtle non-blocking cinematic audio instruction (clicks pass through to global unlock) */}
+      <div
+        className={`asm-sound-prompt ${showSoundPrompt ? 'asm-sound-prompt--visible' : ''}`}
+        role="status"
+        aria-live="polite"
+        aria-hidden={!showSoundPrompt}
+      >
+        <span className="asm-sound-prompt-icon" aria-hidden="true">
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+          </svg>
+        </span>
+        <span className="asm-sound-prompt-text">
+          <strong>Experience with Sound</strong>
+          <span>Click anywhere to enable interactive sound effects</span>
+        </span>
       </div>
 
       <div className="asm-hud-bottom">

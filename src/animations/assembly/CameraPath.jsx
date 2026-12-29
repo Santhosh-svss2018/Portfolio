@@ -100,8 +100,15 @@ export default function CameraPath({
     return heroTarget.clone().addScaledVector(dir, dist);
   }, [camera.fov, heroTarget, size.width, size.height]);
 
-  // Snap camera immediately to initial frame on mount (prevents 1-frame flash at default R3F pos)
+  // Snap camera immediately to initial frame ONCE on mount (prevents 1-frame flash at default R3F pos
+  // without resetting the camera when mobile orientation changes or browser UI resizes heroPos).
+  const initializedRef = useRef(false);
+  const lastReducedRef = useRef(reducedMotion);
   useEffect(() => {
+    if (initializedRef.current && lastReducedRef.current === reducedMotion) return;
+    initializedRef.current = true;
+    lastReducedRef.current = reducedMotion;
+
     if (reducedMotion) {
       camera.up.copy(THREE.Object3D.DEFAULT_UP);
       camera.position.copy(heroPos);

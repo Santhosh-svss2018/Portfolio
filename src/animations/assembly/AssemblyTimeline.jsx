@@ -50,6 +50,9 @@ export default function AssemblyTimeline({
     const reg = registryRef?.current;
     if (!ready || !reg || !cameraStateRef?.current || !powerRef?.current) return;
 
+    // Keep timeline progression smooth on mobile frame hitches without skipping the intro
+    gsap.ticker.lagSmoothing(500, 33);
+
     let activeTween = null;
     let lastPhase = '';
 

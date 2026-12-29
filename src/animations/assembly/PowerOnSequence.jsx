@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import * as THREE from 'three';
@@ -18,11 +18,59 @@ function sampleRgbPalette(phase, out) {
   return out.copy(RGB_STOP_3).lerp(RGB_STOP_1, scaled - 2);
 }
 
+/**
+ * Lightweight zero-FBO grounded contact shadow texture for mobile devices.
+ * Replaces per-frame ContactShadows render target + blur passes on phones/tablets.
+ */
+function MobileDeskShadow() {
+  const tex = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, 256, 128);
+
+    // PC footprint soft shadow (left)
+    const g1 = ctx.createRadialGradient(80, 64, 6, 80, 64, 58);
+    g1.addColorStop(0, 'rgba(2, 4, 10, 0.72)');
+    g1.addColorStop(1, 'rgba(2, 4, 10, 0)');
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, 256, 128);
+
+    // Monitor & keyboard footprint soft shadow (right)
+    const g2 = ctx.createRadialGradient(184, 66, 8, 184, 66, 62);
+    g2.addColorStop(0, 'rgba(2, 4, 10, 0.55)');
+    g2.addColorStop(1, 'rgba(2, 4, 10, 0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, 256, 128);
+
+    const t = new THREE.CanvasTexture(c);
+    t.needsUpdate = true;
+    return t;
+  }, []);
+
+  useEffect(() => () => tex.dispose(), [tex]);
+
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[1.15, 0.002, 0.15]}>
+      <planeGeometry args={[7.2, 3.2]} />
+      <meshBasicMaterial map={tex} transparent depthWrite={false} opacity={0.85} />
+    </mesh>
+  );
+}
+
 export default function PowerOnSequence({
   powerRef,
   rgbEnabled = true,
   reducedMotion = false,
+  profile,
 }) {
+  const isMobile = Boolean(profile?.isMobile);
+  const useContactShadows = profile?.useContactShadows ?? true;
+  const useSecondaryLights = profile?.useSecondaryLights ?? true;
+  const envResolution = profile?.envResolution ?? 256;
+  const shadowMapSize = profile?.shadowMapSize ?? 1024;
+
   const bgRef = useRef(null);
   const fogRef = useRef(null);
   const ambientRef = useRef(null);
@@ -52,7 +100,6 @@ export default function PowerOnSequence({
     const s = p.studioLight ?? 1;
     const f = p.fogReveal ?? 1;
 
-    // Smooth dark opening -> illuminated studio reveal
     tempBg.copy(DARK_BG).lerp(STUDIO_BG, s);
     if (bgRef.current) bgRef.current.copy(tempBg);
     if (fogRef.current) {
@@ -61,14 +108,13 @@ export default function PowerOnSequence({
       fogRef.current.far = THREE.MathUtils.lerp(30, 48, f);
     }
 
-    if (ambientRef.current) ambientRef.current.intensity = THREE.MathUtils.lerp(0.18, 0.52, s);
-    if (hemiRef.current) hemiRef.current.intensity = THREE.MathUtils.lerp(0.24, 0.72, s);
+    if (ambientRef.current) ambientRef.current.intensity = THREE.MathUtils.lerp(0.18, isMobile ? 0.68 : 0.52, s);
+    if (hemiRef.current) hemiRef.current.intensity = THREE.MathUtils.lerp(0.24, isMobile ? 0.85 : 0.72, s);
     if (keyRef.current) keyRef.current.intensity = THREE.MathUtils.lerp(0.55, 2.5, s);
     if (fillRef.current) fillRef.current.intensity = THREE.MathUtils.lerp(0.28, 1.75, s);
     if (rimLeftRef.current) rimLeftRef.current.intensity = THREE.MathUtils.lerp(0.45, 2.15, s);
     if (rimRightRef.current) rimRightRef.current.intensity = THREE.MathUtils.lerp(0.32, 1.55, s);
 
-    // Progressive staggered RGB interior & front-fan lights
     const fanAvg = Array.isArray(p.fanRgb)
       ? (p.fanRgb[0] + p.fanRgb[1] + p.fanRgb[2] + p.fanRgb[3]) / 4
       : p.fanRgb || 0;
@@ -80,7 +126,7 @@ export default function PowerOnSequence({
 
     if (moboRamLight.current) {
       moboRamLight.current.color.copy(colorA);
-      moboRamLight.current.intensity = 2.0 * intensityScale * p.stripRgb;
+      moboRamLight.current.intensity = (isMobile ? 2.4 : 2.0) * intensityScale * p.stripRgb;
     }
     if (gpuLight.current) {
       gpuLight.current.color.copy(colorB);
@@ -88,7 +134,7 @@ export default function PowerOnSequence({
     }
     if (frontFansLight.current) {
       frontFansLight.current.color.copy(colorA);
-      frontFansLight.current.intensity = 1.45 * intensityScale * fanAvg;
+      frontFansLight.current.intensity = (isMobile ? 1.85 : 1.45) * intensityScale * fanAvg;
     }
     if (rearFanLight.current) {
       rearFanLight.current.color.copy(colorB);
@@ -101,17 +147,17 @@ export default function PowerOnSequence({
       <color ref={bgRef} attach="background" args={['#090d16']} />
       <fog ref={fogRef} attach="fog" args={['#090d16', 11, 30]} />
 
-      <ambientLight ref={ambientRef} intensity={0.16} color="#d6deee" />
-      <hemisphereLight ref={hemiRef} args={['#c7d2fe', '#191c28', 0.22]} />
+      <ambientLight ref={ambientRef} intensity={0.18} color="#d6deee" />
+      <hemisphereLight ref={hemiRef} args={['#c7d2fe', '#191c28', 0.24]} />
 
-      {/* Elevated key softbox */}
+      {/* Elevated key softbox (shadows disabled on mobile for smooth FPS) */}
       <directionalLight
         ref={keyRef}
         position={[3.6, 6.4, 5.8]}
-        intensity={0.45}
+        intensity={0.55}
         color="#f8fafc"
-        castShadow
-        shadow-mapSize={[1024, 1024]}
+        castShadow={shadowMapSize > 0}
+        shadow-mapSize={shadowMapSize > 0 ? [shadowMapSize, shadowMapSize] : undefined}
         shadow-camera-near={1}
         shadow-camera-far={24}
         shadow-camera-left={-5.5}
@@ -122,30 +168,36 @@ export default function PowerOnSequence({
         shadow-normalBias={0.03}
       />
 
-      {/* Viewing-side neutral fill illuminating motherboard, GPU, RAM, PSU & SSD cleanly before RGB */}
-      <directionalLight ref={fillRef} position={[-1.4, 2.1, 5.4]} intensity={0.28} color="#edf2f7" />
+      {/* Viewing-side neutral fill (desktop only; mobile boosts ambient/hemi to preserve readability) */}
+      {useSecondaryLights && (
+        <directionalLight ref={fillRef} position={[-1.4, 2.1, 5.4]} intensity={0.28} color="#edf2f7" />
+      )}
 
-      {/* Dual rear rim lights carving out black anodized cabinet & monitor edges */}
+      {/* Primary rear rim light carving out black anodized cabinet & monitor edges */}
       <directionalLight ref={rimLeftRef} position={[-5.2, 3.8, -3.5]} intensity={0.45} color="#93c5fd" />
-      <directionalLight ref={rimRightRef} position={[6.2, 3.2, -3.0]} intensity={0.3} color="#e2e8f0" />
+      {useSecondaryLights && (
+        <directionalLight ref={rimRightRef} position={[6.2, 3.2, -3.0]} intensity={0.32} color="#e2e8f0" />
+      )}
 
-      {/* Progressive interior & front-fan RGB lights */}
+      {/* Progressive interior & front-fan RGB lights (2 consolidated lights on mobile, 4 on desktop) */}
       <pointLight
         ref={moboRamLight}
-        position={[-0.1, 1.58, 0.08]}
+        position={[-0.1, 1.5, 0.14]}
         color={RGB_PALETTE.cyan}
         intensity={0}
-        distance={3.4}
+        distance={3.6}
         decay={2}
       />
-      <pointLight
-        ref={gpuLight}
-        position={[-0.3, 1.08, 0.35]}
-        color={RGB_PALETTE.blue}
-        intensity={0}
-        distance={3.2}
-        decay={2}
-      />
+      {useSecondaryLights && (
+        <pointLight
+          ref={gpuLight}
+          position={[-0.3, 1.08, 0.35]}
+          color={RGB_PALETTE.blue}
+          intensity={0}
+          distance={3.2}
+          decay={2}
+        />
+      )}
       <pointLight
         ref={frontFansLight}
         position={[1.25, 1.3, 0.25]}
@@ -154,17 +206,19 @@ export default function PowerOnSequence({
         distance={3.2}
         decay={2}
       />
-      <pointLight
-        ref={rearFanLight}
-        position={[-0.82, 1.85, 0.15]}
-        color={RGB_PALETTE.purple}
-        intensity={0}
-        distance={2.6}
-        decay={2}
-      />
+      {useSecondaryLights && (
+        <pointLight
+          ref={rearFanLight}
+          position={[-0.82, 1.85, 0.15]}
+          color={RGB_PALETTE.purple}
+          intensity={0}
+          distance={2.6}
+          decay={2}
+        />
+      )}
 
-      {/* Procedural studio HDR softboxes (zero external HDR fetch) */}
-      <Environment resolution={256} frames={1} environmentIntensity={0.95}>
+      {/* Procedural studio HDR softboxes (128px on mobile, 256px on desktop, zero CDN fetch) */}
+      <Environment resolution={envResolution} frames={1} environmentIntensity={isMobile ? 0.85 : 0.95}>
         <Lightformer
           form="rect"
           intensity={3.0}
@@ -199,16 +253,20 @@ export default function PowerOnSequence({
         />
       </Environment>
 
-      {/* Grounded contact shadows directly on top of the desk surface (y = 0.002) */}
-      <ContactShadows
-        position={[1.15, 0.002, 0.15]}
-        opacity={0.62}
-        scale={9.2}
-        blur={2.1}
-        far={3.5}
-        resolution={512}
-        color="#030408"
-      />
+      {/* Grounded contact shadows: full FBO on desktop, zero-FBO radial shadow texture on mobile */}
+      {useContactShadows ? (
+        <ContactShadows
+          position={[1.15, 0.002, 0.15]}
+          opacity={0.62}
+          scale={9.2}
+          blur={2.1}
+          far={3.5}
+          resolution={512}
+          color="#030408"
+        />
+      ) : (
+        <MobileDeskShadow />
+      )}
     </>
   );
 }
