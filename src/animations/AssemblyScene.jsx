@@ -140,10 +140,16 @@ export default function AssemblyScene({ onComplete, autoEnterPortfolio = true })
   }, []);
 
   const handleToggleSound = useCallback(() => {
+    const engine = soundEngineRef.current;
+    // If sound is enabled but browser autoplay kept AudioContext suspended, a single click unlocks it
+    if (soundEnabled && (audioBlocked || engine?.isBlocked?.())) {
+      engine?.unlock?.();
+      return;
+    }
     const next = !soundEnabled;
     setSoundEnabled(next);
-    soundEngineRef.current?.setEnabled(next);
-  }, [soundEnabled]);
+    engine?.setEnabled(next);
+  }, [soundEnabled, audioBlocked]);
 
   const handleTimeUpdate = useCallback((t) => {
     soundEngineRef.current?.onTimelineTick(t);

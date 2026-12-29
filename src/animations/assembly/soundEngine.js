@@ -385,55 +385,124 @@ export function createAssemblySoundEngine({ onStateChange } = {}) {
     activeNodes.clear();
   }
 
-  // Browser autoplay unlock: resumes AudioContext on first user interaction without replaying missed sounds
-  const handleUnlockGesture = () => {
-    if (disposed || !enabled) return;
-    const c = ensureContext();
-    if (!c) return;
-    if (c.state === 'suspended') {
-      c.resume()
-        .then(() => {
-          skipMissedEvents(currentTimelineTime);
-          notifyState();
-        })
-        .catch(() => notifyState());
-    } else {
-      notifyState();
-    }
+  let listenersAttached = false;
+  const unlockEvents = ['pointerdown', 'mousedown', 'click', 'touchstart', 'touchend', 'keydown'];
+
+  const removeUnlockListeners = () => {
+    if (!listenersAttached || typeof window === 'undefined') return;
+    unlockEvents.forEach((ev) => window.removeEventListener(ev, handleUnlockGesture, true));
+    listenersAttached = false;
   };
 
-  const unlockEvents = ['pointerdown', 'keydown', 'touchstart'];
-  if (typeof window !== 'undefined') {
-    unlockEvents.forEach((ev) => window.addEventListener(ev, handleUnlockGesture, { passive: true }));
+  function syncMasterGain() {
+    if (!masterGain || !ctx || ctx.state === 'closed') return;
+    const now = ctx.currentTime;
+    masterGain.gain.cancelScheduledValues(now);
+    masterGain.gain.setTargetAtTime(enabled ? 0.42 : 0, now, 0.02);
   }
 
-  // Attempt immediate initialization (succeeds silently if autoplay policy allows)
+  function playSilentUnlockBuffer(c) {
+    // Unlocks Web Audio output pipeline cleanly on iOS Safari / strict Chromium policies
+    try {
+      const buf = c.createBuffer(1, 1, 22050);
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.connect(c.destination);
+      src.start(0);
+    } catch {
+      // ignore if browser rejects before resume completes
+    }
+  }
+
+  function markUnlocked(c) {
+    if (!c || c.state !== 'running') return;
+    skipMissedEvents(currentTimelineTime);
+    syncMasterGain();
+    removeUnlockListeners();
+    notifyState();
+  }
+
+  function tryResume() {
+    if (disposed) return Promise.resolve(false);
+    const c = ensureContext();
+    if (!c) return Promise.resolve(false);
+
+    if (c.state === 'running') {
+      markUnlocked(c);
+      return Promise.resolve(true);
+    }
+
+    if (c.state === 'suspended' || c.state === 'interrupted') {
+      playSilentUnlockBuffer(c);
+      return c
+        .resume()
+        .then(() => {
+          if (c.state === 'running') {
+            markUnlocked(c);
+            return true;
+          }
+          notifyState();
+          return false;
+        })
+        .catch(() => {
+          notifyState();
+          return false;
+        });
+    }
+
+    notifyState();
+    return Promise.resolve(false);
+  }
+
+  // Global capture-phase autoplay unlock: runs on first genuine interaction even if child handlers stop propagation
+  function handleUnlockGesture(event) {
+    if (disposed || !enabled) return;
+    // Let the dedicated Sound button handle its own single-click unlock cleanly without racing onClick
+    if (event?.target?.closest?.('[data-sound-toggle="true"]')) return;
+    tryResume();
+  }
+
+  if (typeof window !== 'undefined') {
+    unlockEvents.forEach((ev) =>
+      window.addEventListener(ev, handleUnlockGesture, { capture: true, passive: true })
+    );
+    listenersAttached = true;
+  }
+
+  // Attempt immediate initialization without delaying visual animation
   const initialCtx = ensureContext();
-  if (initialCtx && initialCtx.state === 'suspended') {
-    initialCtx.resume().catch(() => {}).finally(notifyState);
+  if (initialCtx && initialCtx.state === 'running') {
+    removeUnlockListeners();
+    notifyState();
+  } else if (initialCtx) {
+    initialCtx.resume().then(() => {
+      if (initialCtx.state === 'running') {
+        markUnlocked(initialCtx);
+      } else {
+        notifyState();
+      }
+    }).catch(() => notifyState());
   } else {
     notifyState();
   }
 
   return {
+    unlock() {
+      return tryResume();
+    },
+
+    isBlocked() {
+      return Boolean(enabled && (!ctx || ctx.state !== 'running'));
+    },
+
     setEnabled(next) {
       enabled = Boolean(next);
       if (enabled) {
-        const c = ensureContext();
-        if (c && c.state === 'suspended') {
-          c.resume()
-            .then(() => {
-              skipMissedEvents(currentTimelineTime);
-              notifyState();
-            })
-            .catch(() => notifyState());
-        }
+        tryResume();
       } else {
         stopActiveVoices();
       }
-      if (masterGain && ctx) {
-        masterGain.gain.setTargetAtTime(enabled ? 0.42 : 0, ctx.currentTime, 0.025);
-      }
+      syncMasterGain();
       notifyState();
     },
 
@@ -476,13 +545,14 @@ export function createAssemblySoundEngine({ onStateChange } = {}) {
     dispose({ graceful = false } = {}) {
       if (disposed) return;
       disposed = true;
-      if (typeof window !== 'undefined') {
-        unlockEvents.forEach((ev) => window.removeEventListener(ev, handleUnlockGesture));
-      }
+      removeUnlockListeners();
       const closeCtx = () => {
         stopActiveVoices();
-        if (ctx && ctx.state !== 'closed') {
-          ctx.close().catch(() => {});
+        if (ctx) {
+          ctx.onstatechange = null;
+          if (ctx.state !== 'closed') {
+            ctx.close().catch(() => {});
+          }
         }
         ctx = null;
         masterGain = null;

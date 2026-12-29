@@ -40,16 +40,21 @@ export default function AssemblyOverlay({
           </button>
           <button
             type="button"
+            data-sound-toggle="true"
             className={`asm-btn ${soundEnabled ? 'asm-btn--active' : ''}`}
             onClick={onToggleSound}
             aria-pressed={soundEnabled}
             title={
               audioBlocked && soundEnabled
-                ? 'Browser blocked autoplay — click anywhere to enable sound'
+                ? 'Browser paused autoplay — click once anywhere (or here) to unlock sound'
                 : 'Toggle synchronized sound effects'
             }
           >
-            {soundEnabled ? 'Sound: On' : 'Sound: Off'}
+            {!soundEnabled
+              ? 'Sound: Off'
+              : audioBlocked
+                ? 'Enable Sound'
+                : 'Sound: On'}
           </button>
           <button
             type="button"
